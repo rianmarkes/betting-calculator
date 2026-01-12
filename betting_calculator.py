@@ -2,7 +2,8 @@
 Betting Calculator - A tool to calculate optimal bet sizes based on odds comparison.
 
 This application helps determine the optimal bet size when a sportsbook offers better odds
-than the fair odds, and calculates the expected value of the bet.
+than the fair odds, and calculates the expected value of the bet. It also handles special
+promotional bets like no sweat bets and bonus bets.
 """
 
 def american_to_decimal(american_odds):
@@ -81,6 +82,111 @@ def process_bet(book_odds, fair_odds):
 def calculate_bet_amount(kelly_units, unit_size):
     """Calculate the actual amount to bet based on unit size."""
     return kelly_units * unit_size
+
+def calculate_no_sweat_bet_ev(book_decimal_odds, fair_implied_prob, bonus_bet_ev_multiplier=0.5):
+    """Calculate the expected value of a no sweat bet that converts to a bonus bet if it loses.
+    
+    A no sweat bet that loses converts to a bonus bet of equal value.
+    
+    Args:
+        book_decimal_odds: The decimal odds offered by the book
+        fair_implied_prob: Your estimated probability of winning (as decimal)
+        bonus_bet_ev_multiplier: The EV of a bonus bet as a fraction of its face value (default 0.5 or 50%)
+        
+    Returns:
+        The expected value as a percentage
+    """
+    win_prob = fair_implied_prob
+    lose_prob = 1 - win_prob
+    potential_profit = book_decimal_odds - 1  # Decimal odds include the stake
+    
+    # If we win, we get the profit. If we lose, we get a bonus bet worth bonus_bet_ev_multiplier of the stake
+    # EV = (p × (odds - 1) × stake) + ((1-p) × bonus_bet_ev_multiplier × stake) - stake
+    # For a $1 stake:
+    ev = (win_prob * potential_profit) + (lose_prob * bonus_bet_ev_multiplier) - 1
+    
+    return ev * 100  # Return as percentage
+
+def calculate_bonus_bet_ev(book_decimal_odds, fair_implied_prob):
+    """Calculate the expected value of a bonus/free bet.
+    
+    A bonus bet doesn't include the stake in the winnings.
+    
+    Args:
+        book_decimal_odds: The decimal odds offered by the book
+        fair_implied_prob: Your estimated probability of winning (as decimal)
+        
+    Returns:
+        The expected value as a percentage
+    """
+    win_prob = fair_implied_prob
+    potential_profit = book_decimal_odds - 1  # Only get the profit, not the stake
+    
+    # EV = p × (odds - 1) × stake
+    # For a $1 stake:
+    ev = win_prob * potential_profit
+    
+    return ev * 100  # Return as percentage
+
+def process_promo_bet(book_odds, fair_odds, bet_type, bonus_bet_ev_multiplier=0.5):
+    """Process promotional bet information and return calculations.
+    
+    Args:
+        book_odds: The American odds offered by the book
+        fair_odds: Your estimated fair American odds
+        bet_type: Type of promotional bet ('no_sweat' or 'bonus')
+        conversion_rate: How efficiently you can convert site credit to cash (default 0.8 or 80%)
+        
+    Returns:
+        Dictionary with bet calculations
+    """
+    # Convert American odds to decimal
+    book_decimal = american_to_decimal(book_odds)
+    fair_decimal = american_to_decimal(fair_odds)
+    
+    # Calculate implied probabilities
+    book_implied_prob = calculate_implied_probability(book_decimal)
+    fair_implied_prob = calculate_implied_probability(fair_decimal)
+    
+    # Calculate expected value based on bet type
+    if bet_type == "no_sweat":
+        ev = calculate_no_sweat_bet_ev(book_decimal, fair_implied_prob, bonus_bet_ev_multiplier)
+    elif bet_type == "bonus":
+        ev = calculate_bonus_bet_ev(book_decimal, fair_implied_prob)
+    else:
+        raise ValueError("Invalid bet type. Must be 'no_sweat' or 'bonus'.")
+    
+    # For promotional bets, we want to maximize EV rather than use Kelly
+    # But we'll still calculate Kelly for reference
+    kelly = calculate_kelly_criterion(fair_implied_prob, book_decimal)
+    
+    # For bonus bets, optimal strategy is typically to place on high odds (but still +EV) bets
+    # since you don't get the stake back
+    optimal_strategy = ""
+    if bet_type == "bonus":
+        if ev > 0:
+            if book_decimal > 3.0:  # Higher odds
+                optimal_strategy = "Good choice for bonus bet (high odds)"
+            else:
+                optimal_strategy = "Consider higher odds for bonus bets"
+        else:
+            optimal_strategy = "Negative EV - not recommended"
+    elif bet_type == "no_sweat":
+        if ev > 0:
+            optimal_strategy = "Positive EV - good choice"
+        else:
+            optimal_strategy = "Negative EV - not recommended"
+    
+    return {
+        "book_decimal_odds": book_decimal,
+        "fair_decimal_odds": fair_decimal,
+        "book_implied_probability": book_implied_prob * 100,  # As percentage
+        "fair_implied_probability": fair_implied_prob * 100,  # As percentage
+        "expected_value": ev,
+        "kelly_units": kelly,
+        "optimal_strategy": optimal_strategy,
+        "bonus_bet_ev_multiplier": bonus_bet_ev_multiplier * 100 if bet_type == "no_sweat" else None  # As percentage
+    }
 
 if __name__ == "__main__":
     # Example usage
